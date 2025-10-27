@@ -6,6 +6,7 @@ using InterviewAI.Contexts;
 using InterviewAI.Domains.Candidates;
 using InterviewAI.Domains.Interviews;
 using InterviewAI.Services.AI;
+using InterviewAI.Services.VoiceProcessing;
 
 namespace InterviewAI.Features.Commands.Interviews;
 
@@ -21,6 +22,7 @@ public static class StartInterview
     {
         public Guid InterviewId { get; set; }
         public string? FirstQuestion { get; set; }
+        public string? FirstQuestionAudioBase64 { get; set; }
         public string? CandidateName { get; set; }
     }
 
@@ -69,15 +71,18 @@ public static class StartInterview
     {
         private readonly InterviewContext _dbContext;
         private readonly IAzureGptService _gptService;
+        private readonly IElevenLabsService _elevenLabsService;
         private readonly ILogger<StartInterviewHandler> _logger;
 
         public StartInterviewHandler(
             InterviewContext dbContext,
             IAzureGptService gptService,
+            IElevenLabsService elevenLabsService,
             ILogger<StartInterviewHandler> logger)
         {
             _dbContext = dbContext;
             _gptService = gptService;
+            _elevenLabsService = elevenLabsService;
             _logger = logger;
         }
 
@@ -128,10 +133,25 @@ Start the interview with a warm greeting and ask the first question. Keep it pro
 
             await _dbContext.SaveChangesAsync(ct);
 
+            // Generate audio from first question using ElevenLabs
+            string? audioBase64 = null;
+            try
+            {
+                var audioBytes = await _elevenLabsService.TextToSpeechAsync(firstQuestion, ct);
+                audioBase64 = Convert.ToBase64String(audioBytes);
+                _logger.LogInformation("Generated audio for first question, size: {Size} bytes", audioBytes.Length);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to generate audio for first question, continuing without audio");
+                // Continue without audio if TTS fails
+            }
+
             return FeatureObjectResultModel<StartInterviewResponse>.Ok(new StartInterviewResponse
             {
                 InterviewId = interview.Id,
                 FirstQuestion = firstQuestion,
+                FirstQuestionAudioBase64 = audioBase64,
                 CandidateName = candidate.GetFullName()
             });
         }

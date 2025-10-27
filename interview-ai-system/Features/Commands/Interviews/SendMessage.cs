@@ -5,6 +5,7 @@ using scommon.Utils.Constants;
 using InterviewAI.Contexts;
 using InterviewAI.Domains.Interviews;
 using InterviewAI.Services.AI;
+using InterviewAI.Services.VoiceProcessing;
 
 namespace InterviewAI.Features.Commands.Interviews;
 
@@ -20,6 +21,7 @@ public static class SendMessage
     {
         public Guid MessageId { get; set; }
         public string? AIResponse { get; set; }
+        public string? AIResponseAudioBase64 { get; set; }
         public bool IsInterviewCompleted { get; set; }
     }
 
@@ -81,15 +83,18 @@ public static class SendMessage
     {
         private readonly InterviewContext _dbContext;
         private readonly IAzureGptService _gptService;
+        private readonly IElevenLabsService _elevenLabsService;
         private readonly ILogger<SendMessageHandler> _logger;
 
         public SendMessageHandler(
             InterviewContext dbContext,
             IAzureGptService gptService,
+            IElevenLabsService elevenLabsService,
             ILogger<SendMessageHandler> logger)
         {
             _dbContext = dbContext;
             _gptService = gptService;
+            _elevenLabsService = elevenLabsService;
             _logger = logger;
         }
 
@@ -156,10 +161,25 @@ Based on the candidate's last response and the conversation flow, provide your n
 
             await _dbContext.SaveChangesAsync(ct);
 
+            // Generate audio from AI response using ElevenLabs
+            string? audioBase64 = null;
+            try
+            {
+                var audioBytes = await _elevenLabsService.TextToSpeechAsync(aiResponse, ct);
+                audioBase64 = Convert.ToBase64String(audioBytes);
+                _logger.LogInformation("Generated audio for AI response, size: {Size} bytes", audioBytes.Length);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to generate audio for AI response, continuing without audio");
+                // Continue without audio if TTS fails
+            }
+
             return FeatureObjectResultModel<SendMessageResponse>.Ok(new SendMessageResponse
             {
                 MessageId = aiMessageResult.Data?.Id ?? Guid.Empty,
                 AIResponse = aiResponse,
+                AIResponseAudioBase64 = audioBase64,
                 IsInterviewCompleted = isCompleted
             });
         }

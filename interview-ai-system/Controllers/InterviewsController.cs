@@ -34,6 +34,30 @@ public class InterviewsController : BaseApiController
         return result;
     }
 
+    [HttpPost("voice-message")]
+    public async Task<FeatureObjectResultModel<SendVoiceMessage.SendVoiceMessageResponse>> SendVoiceMessage(
+        [FromForm] Guid interviewId,
+        [FromForm] IFormFile audioFile,
+        CancellationToken ct)
+    {
+        byte[] audioData;
+        using (var memoryStream = new MemoryStream())
+        {
+            await audioFile.CopyToAsync(memoryStream, ct);
+            audioData = memoryStream.ToArray();
+        }
+
+        var command = new SendVoiceMessage.SendVoiceMessageCommand
+        {
+            InterviewId = interviewId,
+            AudioData = audioData,
+            FileName = audioFile.FileName
+        };
+
+        var result = await _mediator.SendAsync(command, ct);
+        return result;
+    }
+
     [HttpGet("{interviewId}")]
     public async Task<FeatureObjectResultModel<GetInterview.GetInterviewResponse>> GetInterview(
         Guid interviewId,
